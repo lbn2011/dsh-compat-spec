@@ -31,15 +31,16 @@ function check(file) {
     return 2;
   }
   const result = validateDeclaration(parsed);
-  if (result.valid) {
-    process.stdout.write(`${file}: valid\n`);
-    return 0;
-  }
-  process.stdout.write(`${file}: invalid (${result.issues.length} issue(s))\n`);
+  const warnings = result.issues.filter((entry) => entry.severity === 'warning');
+  const label = result.valid
+    ? `valid${warnings.length > 0 ? ` (${warnings.length} warning(s))` : ''}`
+    : `invalid (${result.issues.length} issue(s))`;
+  process.stdout.write(`${file}: ${label}\n`);
   for (const entry of result.issues) {
-    process.stdout.write(`  ${entry.path || '<root>'}: ${entry.code}: ${entry.message}\n`);
+    const marker = entry.severity === 'warning' ? 'warning' : 'error';
+    process.stdout.write(`  ${marker} ${entry.path || '<root>'}: ${entry.code}: ${entry.message}\n`);
   }
-  return 1;
+  return result.valid ? 0 : 1;
 }
 
 function conformance() {
@@ -55,7 +56,10 @@ function conformance() {
       continue;
     }
     evaluated += 1;
-    const differences = diffResult(validateDeclaration(vector.declaration), vector.expected);
+    const differences = diffResult(
+      validateDeclaration(vector.declaration, vector.options),
+      vector.expected,
+    );
     if (differences.length === 0) {
       process.stdout.write(`pass  ${vector.id}\n`);
     } else {

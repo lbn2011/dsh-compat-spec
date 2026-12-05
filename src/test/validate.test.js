@@ -9,6 +9,7 @@ import {
   RESOURCE_KINDS,
   assertValidDeclaration,
   declarationJsonSchema,
+  declarationJsonSchemaForVersion,
   declarationTemplate,
   validateDeclaration,
 } from '../../src/index.js';
@@ -23,6 +24,13 @@ function valid(overrides = {}) {
     resources: [],
   };
   return { ...declaration, ...overrides };
+}
+
+function configValid(configSchema = { type: 'object' }, options) {
+  return validateDeclaration(
+    { ...valid(), schemaVersion: '0.2.0-draft.1', configSchema },
+    options,
+  );
 }
 
 function only(result) {
@@ -90,7 +98,7 @@ test('resources is a required array: omitted and null are both rejected, never d
 });
 
 test('scope is any static label and is never defaulted', () => {
-  assert.deepEqual([...RESOURCE_KINDS], ['tool', 'service']);
+  assert.deepEqual([...RESOURCE_KINDS], ['tool', 'service', 'slot']);
 
   // Positive: free-form labels, including ones an enumeration would reject.
   for (const scope of ['plugin', 'shared', 'host', 'agent', 'per-session', 'a b', '团队']) {
@@ -227,6 +235,46 @@ test('duplicate resources are detected by kind+name+scope', () => {
     { kind: 'tool', name: 'echo', scope: 'host' },
   ];
   assert.equal(validateDeclaration(valid({ resources: freeForm })).valid, true);
+});
+
+test('slot is a first-class kind and near-miss spellings are rejected', () => {
+  const slot = { kind: 'slot', name: 'sidebar.actions', scope: 'plugin' };
+  assert.deepEqual(validateDeclaration(valid({ resources: [slot] })).issues, []);
+
+  // The vocabulary is closed and exact: no case-folding, no pluralisation.
+  for (const kind of ['slots', 'Slot', 'SLOT', 'slot ', ' slot', 'slot-kind', '']) {
+    const result = validateDeclaration(valid({ resources: [{ ...slot, kind }] }));
+    assert.equal(result.valid, false, JSON.stringify(kind));
+    assert.deepEqual(issueList(result), ['INVALID_VALUE@resources[0].kind'], JSON.stringify(kind));
+  }
+  assert.equal(validateDeclaration(valid({ resources: [{ ...slot, kind: 7 }] })).valid, false);
+
+  // A slot, a tool and a service may share name and scope without being duplicates.
+  const mixed = [
+    { kind: 'slot', name: 'panel', scope: 'plugin' },
+    { kind: 'tool', name: 'panel', scope: 'plugin' },
+    { kind: 'service', name: 'panel', scope: 'plugin' },
+  ];
+  assert.equal(validateDeclaration(valid({ resources: mixed })).valid, true);
+
+  // ... but two slot claims with the same triple are still duplicates.
+  const duplicated = [slot, { ...slot }];
+  assert.deepEqual(issueList(validateDeclaration(valid({ resources: duplicated }))), [
+    'INVALID_VALUE@resources[1]',
+  ]);
+});
+
+test('the slot kind is published in the generated schemas and the type surface', () => {
+  const legacyKind = JSON.parse(readFileSync(SCHEMA_PATH, 'utf8')).properties.resources.items.properties.kind;
+  assert.deepEqual([...legacyKind.enum], [...RESOURCE_KINDS]);
+  assert.ok(legacyKind.enum.includes('slot'));
+
+  const newKind = declarationJsonSchemaForVersion('0.2.0-draft.1')
+    .properties.resources.items.properties.kind;
+  assert.deepEqual([...newKind.enum], [...RESOURCE_KINDS]);
+
+  const types = readFileSync(fileURLToPath(new URL('../../src/index.d.ts', import.meta.url)), 'utf8');
+  assert.match(types, /export type ResourceKind = 'tool' \| 'service' \| 'slot';/);
 });
 
 test('unknown fields are rejected at every level and reported before value checks', () => {
@@ -383,10 +431,28 @@ test('declarationTemplate is an incomplete skeleton with a required empty resour
   assert.deepEqual(issueList(validateDeclaration(template)), ['INVALID_VALUE@plugin.id', 'INVALID_VALUE@plugin.version']);
 });
 
-test('severity is always error today', () => {
+test('severity distinguishes blocking errors from advisory warnings', () => {
+  // Legacy 0.1.0 envelopes never warn: every issue blocks.
   for (const input of [valid(), valid({ resources: null }), null, valid({ extra: 1 })]) {
     for (const entry of validateDeclaration(input).issues) assert.equal(entry.severity, 'error');
   }
+
+  // A 0.2.0 contract gets exactly one advisory issue and stays valid.
+  for (const schema of [true, false, {}, { type: 'object' }]) {
+    const result = configValid(schema);
+    assert.equal(result.valid, true);
+    assert.deepEqual(result.issues.map((entry) => `${entry.code}@${entry.path}:${entry.severity}`),
+      ['UNVERIFIED_CONFIG_SCHEMA@configSchema:warning']);
+  }
+
+  // Warnings never rescue a rejected declaration, and errors always dominate `valid`.
+  const mixed = validateDeclaration(valid({ resources: [{ kind: 'widget', name: 'x', scope: 's' }] }));
+  assert.equal(mixed.valid, false);
+  assert.equal(mixed.issues.every((entry) => entry.severity === 'error'), true);
+
+  const rejectedContract = configValid(null);
+  assert.equal(rejectedContract.valid, false);
+  assert.deepEqual(rejectedContract.issues.map((entry) => entry.severity), ['error']);
 });
 
 test('every exported issue code is reachable from some input', () => {
@@ -406,6 +472,7 @@ test('every exported issue code is reachable from some input', () => {
       });
       return thrower; // THROWS
     })(),
+    { ...valid(), schemaVersion: '0.2.0-draft.1', configSchema: { type: 'object' } }, // UNVERIFIED_CONFIG_SCHEMA
   ];
   const emitted = new Set(inputs.flatMap((input) => validateDeclaration(input).issues.map((entry) => entry.code)));
   assert.deepEqual([...emitted].sort(), [...Object.values(ISSUE_CODES)].sort());

@@ -19,7 +19,7 @@ export const CONFIG_SCHEMA_PROTOCOL_VERSION = '0.2.0-draft.1';
 export const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze([PROTOCOL_VERSION, CONFIG_SCHEMA_PROTOCOL_VERSION]);
 
 /** Resource categories. A closed vocabulary, not a host registration API. */
-export const RESOURCE_KINDS = Object.freeze(['tool', 'service']);
+export const RESOURCE_KINDS = Object.freeze(['tool', 'service', 'slot']);
 
 /**
  * Stable machine-readable issue codes.
@@ -42,6 +42,12 @@ export const ISSUE_CODES = Object.freeze({
    * JavaScript objects, not a promise about all of them.
    */
   THROWS: 'THROWS',
+  /**
+   * Advisory only: `configSchema` passed the outer boolean/object shape check
+   * but this package performed no JSON Schema admission. A separate engine must
+   * admit and evaluate the contract before any configuration decision.
+   */
+  UNVERIFIED_CONFIG_SCHEMA: 'UNVERIFIED_CONFIG_SCHEMA',
 });
 
 export const SEVERITIES = Object.freeze(['error', 'warning']);
@@ -57,13 +63,56 @@ const CONFIG_ROOT_FIELDS = Object.freeze([...FIELDS.root, 'configSchema']);
 
 // The dialect and its semantics belong to a separate schema engine. Do not
 // recurse into keywords here: this is intentionally an outer-shape check only.
+// A passing outer shape is reported as a warning, never as schema admission.
 function checkConfigSchema(value, issues) {
   const isRecord = isPlainObject(value)
     && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
   if (typeof value !== 'boolean' && !isRecord) {
     issues.push(issue(ISSUE_CODES.TYPE_MISMATCH, 'configSchema',
       `configSchema must be a boolean or an object, got ${typeName(value)}.`));
+    return;
   }
+  issues.push(
+    issue(
+      ISSUE_CODES.UNVERIFIED_CONFIG_SCHEMA,
+      'configSchema',
+      'configSchema outer shape accepted, but no JSON Schema admission was performed: keywords, references, dialect and formats are unverified, and configuration values were not evaluated. This is advisory, not a configuration-contract guarantee.',
+      'warning',
+    ),
+  );
+}
+
+/**
+ * Normalize caller-supplied limits. These are caller policy, not protocol
+ * fields, so misuse is an API error (TypeError) rather than a declaration issue.
+ *
+ * @param {unknown} options
+ * @returns {{ maxResources: number|undefined, maxCapabilities: number|undefined }}
+ */
+function resolveLimits(options) {
+  if (options === undefined) return { maxResources: undefined, maxCapabilities: undefined };
+  if (!isPlainObject(options) || Array.isArray(options)) {
+    throw new TypeError('validateDeclaration options must be a plain object when supplied.');
+  }
+  const allowed = ['maxResources', 'maxCapabilities'];
+  for (const key of ownKeys(options)) {
+    if (!allowed.includes(key)) {
+      throw new TypeError(`validateDeclaration options must not contain "${key}"; allowed: maxResources, maxCapabilities.`);
+    }
+  }
+  const limits = {};
+  for (const key of allowed) {
+    if (!hasOwn(options, key)) {
+      limits[key] = undefined;
+      continue;
+    }
+    const value = options[key];
+    if (!Number.isInteger(value) || value < 0) {
+      throw new TypeError(`validateDeclaration option ${key} must be a non-negative integer; got ${JSON.stringify(value)}.`);
+    }
+    limits[key] = value;
+  }
+  return limits;
 }
 
 function hasOwn(object, key) {
@@ -137,7 +186,8 @@ function ownKeys(value) {
  * @param {string} code One of {@link ISSUE_CODES}.
  * @param {string} path Location inside the declaration, e.g. `capabilities.required[2]`.
  * @param {string} message Human-readable explanation.
- * @param {'error'|'warning'} [severity] `warning` is reserved; nothing emits it yet.
+ * @param {'error'|'warning'} [severity] `error` blocks acceptance; `warning` is
+ *   advisory and never makes a declaration invalid.
  */
 function issue(code, path, message, severity = 'error') {
   return Object.freeze({ code, path, message, severity });
@@ -259,7 +309,7 @@ function checkPlugin(value, issues) {
   }
 }
 
-function checkCapabilities(value, issues) {
+function checkCapabilities(value, issues, maxCapabilities) {
   if (!isPlainObject(value)) {
     issues.push(
       issue(ISSUE_CODES.TYPE_MISMATCH, 'capabilities', `capabilities must be an object, got ${typeName(value)}.`),
@@ -269,6 +319,7 @@ function checkCapabilities(value, issues) {
   reportUnknownFields(value, FIELDS.capabilities, 'capabilities', issues);
 
   const lists = {};
+  let declared = 0;
   for (const field of FIELDS.capabilities) {
     const path = `capabilities.${field}`;
     if (!hasOwn(value, field)) {
@@ -277,7 +328,18 @@ function checkCapabilities(value, issues) {
     }
     const read = readField(value, field, path, issues);
     if (!read.ok) continue;
+    if (Array.isArray(read.value)) declared += read.value.length;
     lists[field] = checkCapabilityList(read.value, path, path, issues);
+  }
+
+  if (maxCapabilities !== undefined && declared > maxCapabilities) {
+    issues.push(
+      issue(
+        ISSUE_CODES.INVALID_VALUE,
+        'capabilities',
+        `capabilities declares ${declared} names across required and optional, exceeding the caller limit of ${maxCapabilities}.`,
+      ),
+    );
   }
 
   if (lists.required && lists.optional) {
@@ -299,10 +361,20 @@ function checkCapabilities(value, issues) {
  * Validate the `resources` array. The array is mandatory and may be empty; a
  * missing or `null` `resources` is reported by the caller and never defaulted.
  */
-function checkResources(value, issues) {
+function checkResources(value, issues, maxResources) {
   if (!Array.isArray(value)) {
     issues.push(issue(ISSUE_CODES.TYPE_MISMATCH, 'resources', `resources must be an array, got ${typeName(value)}.`));
     return;
+  }
+
+  if (maxResources !== undefined && value.length > maxResources) {
+    issues.push(
+      issue(
+        ISSUE_CODES.INVALID_VALUE,
+        'resources',
+        `resources contains ${value.length} entries, exceeding the caller limit of ${maxResources}.`,
+      ),
+    );
   }
 
   /** @type {Map<string, number>} */
@@ -395,11 +467,31 @@ function checkResources(value, issues) {
  * `getOwnPropertyDescriptor`, `get` or `has` trap throws — may still propagate
  * the exception. No proxy-trap interception is attempted.
  *
+ * A passing `configSchema` outer shape also yields an **advisory** issue:
+ * `UNVERIFIED_CONFIG_SCHEMA` with `severity: 'warning'`. It records that no
+ * schema admission happened; it never makes a declaration invalid.
+ *
+ * **Caller limits.** `options.maxResources` caps `resources.length` and
+ * `options.maxCapabilities` caps the combined number of names in
+ * `capabilities.required` plus `capabilities.optional`. Both are opt-in, have no
+ * default, and are caller policy rather than protocol fields: exceeding one
+ * yields `INVALID_VALUE` at `resources` or `capabilities` respectively. Because
+ * they are API parameters, invalid option values are a `TypeError` (caller
+ * misuse), not a declaration issue.
+ *
+ * **Validity.** `valid` is `true` when no issue has `severity: 'error'`.
+ * Warnings alone do not invalidate a declaration; callers that want strictness
+ * can require `issues.length === 0` themselves.
+ *
  * @param {unknown} value Declaration to validate.
+ * @param {{ maxResources?: number, maxCapabilities?: number }} [options]
+ *   Opt-in caller limits; both must be non-negative integers when supplied.
  * @returns {{ valid: boolean, issues: ReadonlyArray<{ code: string, path: string, message: string, severity: 'error'|'warning' }> }}
- *   `valid` is `true` if and only if `issues` is empty.
+ *   `valid` is `true` if and only if no issue has `severity: 'error'`.
+ * @throws {TypeError} When `options` is not a plain object of known non-negative integer keys.
  */
-export function validateDeclaration(value) {
+export function validateDeclaration(value, options) {
+  const { maxResources, maxCapabilities } = resolveLimits(options);
   const issues = [];
 
   if (!isPlainObject(value)) {
@@ -454,8 +546,8 @@ export function validateDeclaration(value) {
 
   for (const [field, check] of [
     ['plugin', checkPlugin],
-    ['capabilities', checkCapabilities],
-    ['resources', checkResources],
+    ['capabilities', (readValue, readIssues) => checkCapabilities(readValue, readIssues, maxCapabilities)],
+    ['resources', (readValue, readIssues) => checkResources(readValue, readIssues, maxResources)],
     ...(hasConfigContract ? [['configSchema', checkConfigSchema]] : []),
   ]) {
     if (!hasOwn(value, field)) {
@@ -470,7 +562,8 @@ export function validateDeclaration(value) {
     if (read.ok) check(read.value, issues);
   }
 
-  return Object.freeze({ valid: issues.length === 0, issues: Object.freeze(issues) });
+  const valid = issues.every((entry) => entry.severity !== 'error');
+  return Object.freeze({ valid, issues: Object.freeze(issues) });
 }
 
 /**

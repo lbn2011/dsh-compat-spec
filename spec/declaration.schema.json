@@ -89,7 +89,8 @@
             "type": "string",
             "enum": [
               "tool",
-              "service"
+              "service",
+              "slot"
             ],
             "description": "Resource category. Not a host registration API."
           },
@@ -127,7 +128,8 @@
             "MISSING_FIELD",
             "UNKNOWN_FIELD",
             "INVALID_VALUE",
-            "THROWS"
+            "THROWS",
+            "UNVERIFIED_CONFIG_SCHEMA"
           ]
         },
         "path": {

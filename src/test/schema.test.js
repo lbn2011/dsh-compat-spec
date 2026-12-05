@@ -125,6 +125,7 @@ test('the issue definition lists exactly the codes the validator can emit', () =
     'THROWS',
     'TYPE_MISMATCH',
     'UNKNOWN_FIELD',
+    'UNVERIFIED_CONFIG_SCHEMA',
   ]);
   assert.equal(codes.includes('DUPLICATE_FIELD'), false, 'DUPLICATE_FIELD is unreachable and must not be listed');
 });

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "0.1.0-draft.1",
+  "plugin": {
+    "id": "example.capabilities-cross-duplicate",
+    "version": "0.1.0"
+  },
+  "capabilities": {
+    "required": [
+      "dsh.tools.register",
+      "dsh.logging"
+    ],
+    "optional": [
+      "dsh.logging",
+      "dsh.tools.register"
+    ]
+  },
+  "resources": []
+}

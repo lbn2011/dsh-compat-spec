@@ -17,6 +17,10 @@
       "types": "./src/admission-evidence.d.ts",
       "default": "./src/admission-evidence.js"
     },
+    "./std-manifest": {
+      "types": "./src/std-manifest.d.ts",
+      "default": "./src/std-manifest.js"
+    },
     "./schema": "./spec/declaration.schema.json",
     "./package.json": "./package.json"
   },
@@ -26,7 +30,7 @@
     "conformance/"
   ],
   "scripts": {
-    "test": "node --test",
+    "test": "node --test \"src/test/**/*.test.js\" \"tests/**/*.test.js\"",
     "check:schema": "node tools/schema-sync.mjs --check",
     "sync:schema": "node tools/schema-sync.mjs --write",
     "conformance": "node tools/cli.mjs --conformance"

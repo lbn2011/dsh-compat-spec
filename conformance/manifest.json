@@ -1,5 +1,5 @@
 {
-  "_comment": "Expected outcomes for the sibling .json declaration files in this directory. Each file is a bare declaration (no wrapper). For negative vectors the {code,path} pairs listed must be produced EXACTLY (order-insensitive; extra or missing issues fail). For positive vectors the declaration must validate with zero issues. structural/ lists raw JSON texts evaluated after JSON.parse.",
+  "_comment": "Expected outcomes for the sibling .json declaration files in this directory. Each file is a bare declaration (no wrapper). For negative vectors the {code,path} pairs listed must be produced EXACTLY (order-insensitive; extra or missing issues fail); a listed `options` object is passed to validateDeclaration as caller policy and is not part of the declaration. For positive vectors the declaration must validate (no error issues); an `issues` list, when present, names the exact advisory {code,path} pairs (warning severity) required. structural/ lists raw JSON texts evaluated after JSON.parse.",
   "protocolVersion": "0.1.0-draft.1",
   "positive": {
     "01-minimal-tool.json": {
@@ -25,6 +25,24 @@
     "06-empty-parts-with-empty-lists.json": {
       "name": "empty-parts-with-empty-lists",
       "doc": "Single-character identifiers and explicit empty arrays are accepted."
+    },
+    "07-slot-resource.json": {
+      "name": "slot-resource",
+      "doc": "The closed kind vocabulary includes 'slot'; a slot claim is validated exactly like tool and service claims, with no host slot semantics inferred."
+    },
+    "08-slot-shares-name-with-tool.json": {
+      "name": "slot-shares-name-with-tool",
+      "doc": "Duplicate detection is by (kind,name,scope): a slot and a tool may share a name and scope and are still distinct claims."
+    },
+    "09-complex-nested-config-schema.json": {
+      "name": "complex-nested-config-schema",
+      "doc": "A 0.2.0 config contract may use deeply nested $defs/$ref/oneOf/allOf/if-then/unevaluatedProperties. Only the outer shape is admitted here, so the vector expects exactly one advisory UNVERIFIED_CONFIG_SCHEMA warning and a valid result.",
+      "issues": [
+        {
+          "code": "UNVERIFIED_CONFIG_SCHEMA",
+          "path": "configSchema"
+        }
+      ]
     }
   },
   "negative": {
@@ -413,6 +431,45 @@
         {
           "code": "INVALID_VALUE",
           "path": "resources[0].scope"
+        }
+      ]
+    },
+    "35-slot-kind-typo.json": {
+      "name": "35-slot-kind-typo",
+      "valid": false,
+      "issues": [
+        {
+          "code": "INVALID_VALUE",
+          "path": "resources[0].kind"
+        }
+      ]
+    },
+    "36-resources-over-limit.json": {
+      "name": "resources-over-limit",
+      "doc": "Caller policy, not protocol: validateDeclaration({maxResources}) rejects a resources array longer than the limit with INVALID_VALUE at 'resources'. The entries themselves are all valid, so the limit issue is the only one reported.",
+      "valid": false,
+      "options": {
+        "maxResources": 4
+      },
+      "issues": [
+        {
+          "code": "INVALID_VALUE",
+          "path": "resources"
+        }
+      ]
+    },
+    "37-capabilities-cross-duplicate.json": {
+      "name": "capabilities-cross-duplicate",
+      "doc": "Every name declared in capabilities.required must be reported when it also appears in capabilities.optional, not just the first overlap: two cross-list duplicates produce two INVALID_VALUE issues at their required indices.",
+      "valid": false,
+      "issues": [
+        {
+          "code": "INVALID_VALUE",
+          "path": "capabilities.required[0]"
+        },
+        {
+          "code": "INVALID_VALUE",
+          "path": "capabilities.required[1]"
         }
       ]
     }

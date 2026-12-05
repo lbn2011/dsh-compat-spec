@@ -19,7 +19,62 @@ function declaration(configSchema = true) {
     configSchema,
   };
 }
-const pairs = (value) => validateDeclaration(value).issues.map(({ code, path }) => [code, path]);
+const pairs = (value) => validateDeclaration(value).issues
+  .filter((issue) => issue.severity === 'error')
+  .map(({ code, path }) => [code, path]);
+const warnings = (value) => validateDeclaration(value).issues
+  .filter((issue) => issue.severity === 'warning')
+  .map(({ code, path }) => [code, path]);
+
+test('a 0.2.0 contract is valid but carries an explicit unverified warning', () => {
+  for (const schema of [true, false, {}, { type: 'object' }]) {
+    const result = validateDeclaration(declaration(schema));
+    assert.equal(result.valid, true);
+    assert.deepEqual(pairs(declaration(schema)), []);
+    assert.deepEqual(warnings(declaration(schema)), [['UNVERIFIED_CONFIG_SCHEMA', 'configSchema']]);
+    assert.equal(result.issues.find((issue) => issue.code === 'UNVERIFIED_CONFIG_SCHEMA').severity, 'warning');
+  }
+  // A rejected contract reports the error only: the warning is not a substitute.
+  const rejected = validateDeclaration(declaration(null));
+  assert.equal(rejected.valid, false);
+  assert.deepEqual(rejected.issues.map(({ code }) => code), ['TYPE_MISMATCH']);
+});
+
+test('caller limits are opt-in, never defaulted, and never masquerade as protocol fields', () => {
+  const wide = declaration(true);
+  wide.resources = Array.from({ length: 6 }, (_, index) => ({ kind: 'tool', name: `c${index}`, scope: 'plugin' }));
+  wide.capabilities = { required: ['a.b', 'c.d'], optional: ['e.f'] };
+
+  // No options: no implicit policy. Only the advisory warning remains.
+  assert.deepEqual(pairs(wide), []);
+  assert.deepEqual(warnings(wide), [['UNVERIFIED_CONFIG_SCHEMA', 'configSchema']]);
+
+  const withinLimits = validateDeclaration(wide, { maxResources: 6, maxCapabilities: 3 });
+  assert.equal(withinLimits.valid, true);
+
+  const overResources = validateDeclaration(wide, { maxResources: 5 });
+  assert.equal(overResources.valid, false);
+  assert.deepEqual(overResources.issues.map(({ code, path, severity }) => [code, path, severity]), [
+    ['INVALID_VALUE', 'resources', 'error'],
+    ['UNVERIFIED_CONFIG_SCHEMA', 'configSchema', 'warning'],
+  ]);
+
+  const overCapabilities = validateDeclaration(wide, { maxCapabilities: 2 });
+  assert.equal(overCapabilities.valid, false);
+  assert.deepEqual(overCapabilities.issues.map(({ code, path }) => [code, path]), [
+    ['INVALID_VALUE', 'capabilities'],
+    ['UNVERIFIED_CONFIG_SCHEMA', 'configSchema'],
+  ]);
+
+  // An empty options object is the documented way to say "no limits".
+  assert.equal(validateDeclaration(wide, {}).issues.some((issue) => issue.code === 'INVALID_VALUE'), false);
+
+  // Limits are API parameters: misuse throws instead of becoming a declaration issue.
+  for (const options of [null, [], 'x', { maxResources: -1 }, { maxResources: 1.5 },
+    { maxResources: '1' }, { maxCapabilities: Infinity }, { unknownLimit: 1 }, { maxResources: undefined }]) {
+    assert.throws(() => validateDeclaration(wide, options), TypeError, JSON.stringify(options));
+  }
+});
 
 test('revision constants and legacy defaults do not silently upgrade callers', () => {
   assert.equal(PROTOCOL_VERSION, '0.1.0-draft.1');

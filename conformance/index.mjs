@@ -3,7 +3,10 @@
  *
  * Layout (see conformance/manifest.json):
  * - positive/<name>.json      : the file itself is a declaration; it must validate
- *                               with zero issues.
+ *                               (no `error` issues). A manifest entry may list
+ *                               expected advisory `issues` (`warning` severity,
+ *                               `{ code, path }` pairs) for revisions that emit
+ *                               them; those are required and compared exactly.
  * - negative/<name>.json      : the file itself is a declaration; it must be invalid.
  *                               manifest.negative["<name>.json"].issues lists the
  *                               exact `{ code, path }` pairs required — order-insensitive,
@@ -17,6 +20,11 @@
  * Fixture files contain nothing but the declaration, so any implementation can point an
  * ordinary JSON loader at them. Expectations live in manifest.json precisely so the
  * declaration bodies stay untouched by this repository's private wrapper format.
+ *
+ * An entry may also carry `options`, the caller-supplied `validateDeclaration` limits
+ * (`maxResources` / `maxCapabilities`). `options` is library API input, not declaration
+ * content, so vectors that use it exercise caller policy rather than the protocol; they
+ * are marked as such in their manifest `doc`.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -36,7 +44,7 @@ function readDeclaration(suite, file) {
 /**
  * @returns {Array<{
  *   id: string, suite: string, file: string, name: string, doc: string,
- *   declaration: unknown, sourceText: string|null,
+ *   declaration: unknown, sourceText: string|null, options: object|undefined,
  *   expected: { valid: boolean, issues: Array<{ code: string, path: string }> },
  *   implementsExpectation: boolean
  * }>}
@@ -58,7 +66,8 @@ export function loadVectors() {
       doc: entry.doc ?? '',
       declaration: readDeclaration('positive', file),
       sourceText: null,
-      expected: { valid: true, issues: [] },
+      options: entry.options,
+      expected: { valid: true, issues: entry.issues ?? [] },
       implementsExpectation: true,
     });
   }
@@ -72,6 +81,7 @@ export function loadVectors() {
       doc: entry.doc ?? '',
       declaration: readDeclaration('negative', file),
       sourceText: null,
+      options: entry.options,
       expected: { valid: entry.valid !== false, issues: entry.issues ?? [] },
       implementsExpectation: true,
     });
@@ -87,6 +97,7 @@ export function loadVectors() {
       doc: entry.doc ?? '',
       declaration: JSON.parse(text),
       sourceText: text,
+      options: entry.options,
       expected: { valid: false, issues: entry.issues ?? [] },
       // A structural vector is unimplementable here whatever its manifest says.
       implementsExpectation: false,

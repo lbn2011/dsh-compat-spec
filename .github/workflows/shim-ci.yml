@@ -1,0 +1,58 @@
+name: Bounded shim verification
+on:
+  push:
+    branches: [ci/shim-20261206]
+    paths-ignore: ['docs/testing/**']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.13.0'
+      - uses: actions/checkout@v4
+        with:
+          repository: lbn2011/dsh-plugin-kit
+          ref: 77be50b27c46be7631b7b1151ceae08cb3a4edba
+          path: projects/dsh-plugin-kit
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: T-Auto/dsh-std
+          ref: 37e9c35b953f0dccaad089df6e68e4f00daae7bd
+          path: inputs/std-a
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: T-Auto/dsh-std
+          ref: c99b7e7b4c8542482f1710e99bc696f520fbd8d5
+          path: inputs/std-b
+          persist-credentials: false
+      - name: Run sequential bounded batches
+        shell: bash
+        run: |
+          failed=0
+          batch() {
+            local label=$1 rc=0
+            bash scripts/shim-ci/bounded.sh "$@" || rc=$?
+            printf '%s rc=%d\n' "$label" "$rc" | tee -a "$GITHUB_STEP_SUMMARY"
+            if (( rc != 0 )); then failed=1; fi
+          }
+          node --version
+          for f in src/test/*.test.js; do
+            label=$(basename "$f" .test.js)
+            batch "$label" node --test --test-reporter=tap "$f"
+          done
+          batch scoped node --test --test-reporter=tap research/scoped-tools-shim/scoped.test.mjs
+          batch schema-sync node tools/schema-sync.mjs --check
+          batch corpus node tools/cli.mjs --conformance
+          batch std-a node scripts/shim-ci/probe.mjs inputs/std-a 37e9c35b953f0dccaad089df6e68e4f00daae7bd
+          batch std-b node scripts/shim-ci/probe.mjs inputs/std-b c99b7e7b4c8542482f1710e99bc696f520fbd8d5
+          batch integration bash -ec 'node -e "import(\"./projects/dsh-plugin-kit/src/index.js\")"; exec node --test --test-reporter=tap tests/integration/declaration-contract.test.js'
+          exit "$failed"

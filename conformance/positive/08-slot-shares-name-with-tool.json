@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "0.1.0-draft.1",
+  "plugin": {
+    "id": "example.slot-and-tool",
+    "version": "0.1.0"
+  },
+  "capabilities": {
+    "required": [],
+    "optional": []
+  },
+  "resources": [
+    {
+      "kind": "slot",
+      "name": "panel",
+      "scope": "plugin"
+    },
+    {
+      "kind": "tool",
+      "name": "panel",
+      "scope": "plugin"
+    }
+  ]
+}

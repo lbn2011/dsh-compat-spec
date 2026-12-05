@@ -1,0 +1,124 @@
+{
+  "schemaVersion": "0.2.0-draft.1",
+  "plugin": {
+    "id": "example.complex-config-contract",
+    "version": "1.0.0"
+  },
+  "capabilities": {
+    "required": [
+      "dsh.config.read"
+    ],
+    "optional": []
+  },
+  "resources": [
+    {
+      "kind": "slot",
+      "name": "settings.panel",
+      "scope": "plugin"
+    }
+  ],
+  "configSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://example.test/schemas/complex-config.json",
+    "type": "object",
+    "unevaluatedProperties": false,
+    "$defs": {
+      "port": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65535
+      },
+      "endpoint": {
+        "type": "object",
+        "required": [
+          "host",
+          "port"
+        ],
+        "properties": {
+          "host": {
+            "type": "string",
+            "minLength": 1
+          },
+          "port": {
+            "$ref": "#/$defs/port"
+          },
+          "tls": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "const": true
+              },
+              "ciphers": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "TLS_AES_128_GCM_SHA256",
+                    "TLS_AES_256_GCM_SHA384"
+                  ]
+                },
+                "uniqueItems": true
+              }
+            },
+            "dependentRequired": {
+              "ciphers": [
+                "enabled"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "properties": {
+      "endpoint": {
+        "$ref": "#/$defs/endpoint"
+      },
+      "fallbacks": {
+        "type": "array",
+        "maxItems": 3,
+        "items": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/endpoint"
+            },
+            {
+              "type": "object",
+              "required": [
+                "unix"
+              ],
+              "properties": {
+                "unix": {
+                  "type": "string",
+                  "pattern": "^/"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "mode": {
+        "allOf": [
+          {
+            "type": "string"
+          },
+          {
+            "enum": [
+              "fast",
+              "strict"
+            ]
+          }
+        ]
+      }
+    },
+    "if": {
+      "required": [
+        "fallbacks"
+      ]
+    },
+    "then": {
+      "required": [
+        "mode"
+      ]
+    }
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "schemaVersion": "0.1.0-draft.1",
+  "plugin": {
+    "id": "example.oversized-resources",
+    "version": "0.1.0"
+  },
+  "capabilities": {
+    "required": [],
+    "optional": []
+  },
+  "resources": [
+    {
+      "kind": "tool",
+      "name": "claim.01",
+      "scope": "plugin"
+    },
+    {
+      "kind": "tool",
+      "name": "claim.02",
+      "scope": "plugin"
+    },
+    {
+      "kind": "tool",
+      "name": "claim.03",
+      "scope": "plugin"
+    },
+    {
+      "kind": "tool",
+      "name": "claim.04",
+      "scope": "plugin"
+    },
+    {
+      "kind": "tool",
+      "name": "claim.05",
+      "scope": "plugin"
+    },
+    {
+      "kind": "tool",
+      "name": "claim.06",
+      "scope": "plugin"
+    },
+    {
+      "kind": "tool",
+      "name": "claim.07",
+      "scope": "plugin"
+    },
+    {
+      "kind": "tool",
+      "name": "claim.08",
+      "scope": "plugin"
+    },
+    {
+      "kind": "tool",
+      "name": "claim.09",
+      "scope": "plugin"
+    },
+    {
+      "kind": "tool",
+      "name": "claim.10",
+      "scope": "plugin"
+    },
+    {
+      "kind": "tool",
+      "name": "claim.11",
+      "scope": "plugin"
+    },
+    {
+      "kind": "tool",
+      "name": "claim.12",
+      "scope": "plugin"
+    }
+  ]
+}
